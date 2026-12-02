@@ -47,7 +47,7 @@ function demoBackend() {
   const q = new URLSearchParams(location.search);
   const phase = q.get('phase') || 'voting';
   const st = { submissions_open: phase === 'suggest', voting_open: phase === 'voting', voting_closed: phase === 'closed', reveal_submitters: !q.has('hide'), setlist_published: q.has('published'), max_members: 5 };
-  const names = ['Mohamed Elshamy', 'Karim Adel', 'Salma Nabil', 'Youssef Hany', 'Nour Hassan'];
+  const names = ['Omar Khaled', 'Karim Adel', 'Salma Nabil', 'Youssef Hany', 'Nour Hassan'];
   const members = names.map((n, i) => ({ id: 'u' + i, display_name: n, username: n.split(' ')[0].toLowerCase(), is_admin: i === 0, created_at: '2026-12-01' }));
   let meId = q.get('as') === 'member' ? 'u1' : 'u0';
   let loggedIn = !q.has('out');

@@ -62,13 +62,14 @@ function welcome(mode = 'join') {
       ${mode === 'join' ? `<label class="f"><span class="mono">Display name</span><input name="display" maxlength="40" required placeholder="How the band knows you" autocomplete="name"></label>` : ''}
       <label class="f"><span class="mono">Username</span><input name="username" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" placeholder="letters, numbers, underscore" autocomplete="username" autocapitalize="none"></label>
       <label class="f"><span class="mono">Password</span><input name="password" type="password" required minlength="6" placeholder="at least 6 characters" autocomplete="${mode === 'join' ? 'new-password' : 'current-password'}"></label>
+      ${mode === 'join' ? `<label class="f"><span class="mono">Band code</span><input name="code" maxlength="40" placeholder="Ask the band admin" autocomplete="off" autocapitalize="none"></label>` : ''}
       <div class="err" id="aerr"></div>
       <button class="btn pri" style="width:100%;justify-content:center">${mode === 'join' ? 'Enter the room' : 'Sign in'}</button></form>
     ${DEMO ? '<p class="mono" style="margin-top:20px;text-align:center">Design preview mode</p>' : ''}</div></div>`;
   root.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => welcome(b.dataset.m));
   $('#af').onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target), btn = e.target.querySelector('.btn'); btn.disabled = true; $('#aerr').textContent = '';
-    try { mode === 'join' ? await api.signUp(f.get('display').trim(), f.get('username').trim(), f.get('password')) : await api.signIn(f.get('username').trim(), f.get('password')); await boot(); }
+    try { mode === 'join' ? await api.signUp(f.get('display').trim(), f.get('username').trim(), f.get('password'), f.get('code').trim()) : await api.signIn(f.get('username').trim(), f.get('password')); await boot(); }
     catch (er) { $('#aerr').textContent = er.message; btn.disabled = false; }
   };
 }
@@ -239,12 +240,14 @@ async function admin() {
      <div class="ctl"><div><h4>Close voting and unlock results</h4><p>One way for this round. Closes submissions too. Members see the top ten and the feedback.</p></div><button class="btn ${s.voting_closed ? '' : 'pri'}" id="close" ${s.voting_closed ? 'disabled' : ''}>${s.voting_closed ? 'Closed' : 'Close voting'}</button></div>
      ${ctl('reveal_submitters', 'Show who suggested each song', 'Only works after voting closes. Shown on by default once voting closes. Switch off to hide names.', s.reveal_submitters, !s.voting_closed ? 'disabled style="opacity:.3"' : '')}
      ${ctl('setlist_published', 'Publish final setlist', 'Members see the running order on the Setlist page.', s.setlist_published)}
+     <div class="ctl"><div><h4>Band join code</h4><p>New members must enter this code to join. Share it only with the band. Leave it empty to keep joining open.</p></div><form id="jcf" style="display:flex;gap:8px;align-items:center"><input name="jc" maxlength="40" value="${esc(s.join_code || '')}" placeholder="No code set" autocapitalize="none" style="max-width:180px"><button class="btn sm">Save</button></form></div>
      <div class="sect"><h2>Participation</h2><span class="mono">No per-song numbers while live</span></div>
      <div class="grid g3"><div class="tile" style="min-height:130px"><span class="mono">Members</span><div class="big">${stats.members}<span class="serif" style="font-size:28px;color:var(--mute)"> / 5</span></div></div><div class="tile" style="min-height:130px"><span class="mono">Songs</span><div class="big">${stats.songs}</div></div><div class="tile" style="min-height:130px"><span class="mono">Members who voted</span><div class="big">${stats.members_voted}<span class="serif" style="font-size:28px;color:var(--mute)"> / ${stats.members}</span></div></div></div>
      <div class="sect"><h2>Members</h2></div><table>${mem.map((m) => `<tr><td>${esc(m.display_name)}</td><td class="mono">@${esc(m.username)}</td><td class="mono" style="text-align:right">${m.is_admin ? 'Admin' : 'Member'}</td></tr>`).join('')}</table>
      <div class="sect"><h2>Songs</h2><span class="mono">${songs.length} submitted</span></div><table>${songs.map((x) => `<tr><td><b class="serif" style="font-size:20px;font-weight:500">${esc(x.title)}</b></td><td class="mono">${x.submitter ? esc(x.submitter) : 'Hidden'}</td><td style="text-align:right">${s.voting_closed ? '' : `<button class="btn sm danger" data-rm="${x.id}">Remove</button>`}</td></tr>`).join('')}</table>`);
   root.querySelectorAll('[data-set]').forEach((b) => b.onclick = () => guard(async () => { await api.adminSet({ [b.dataset.set]: !s[b.dataset.set] }); await refreshSettings(); route(); }));
   root.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => guard(async () => { await api.adminDelSong(b.dataset.rm); route(); }));
+  const jcf = $('#jcf'); if (jcf) jcf.onsubmit = (e) => { e.preventDefault(); guard(async () => { await api.adminSet({ join_code: new FormData(e.target).get('jc').trim() }); await refreshSettings(); route(); toast('Join code saved'); }); };
   const c = $('#close'); if (c) c.onclick = () => {
     const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="panel"><h3 style="font-size:36px;margin-bottom:12px">Close voting?</h3><p class="lede" style="margin-bottom:26px">Everyone's votes lock and the results unlock for the whole band. This cannot be undone.</p><div style="display:flex;gap:10px"><button class="btn pri" id="y">Close voting</button><button class="btn" id="n">Not yet</button></div></div>`;
     document.body.appendChild(m); $('#n', m).onclick = () => m.remove(); $('#y', m).onclick = () => guard(async () => { await api.adminSet({ voting_closed: true }); m.remove(); await refreshSettings(); route(); });

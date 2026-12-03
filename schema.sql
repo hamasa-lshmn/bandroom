@@ -9,7 +9,8 @@ create table public.settings (
   voting_closed boolean not null default false,
   reveal_submitters boolean not null default true,
   setlist_published boolean not null default false,
-  max_members int not null default 5
+  max_members int not null default 5,
+  join_code text
 );
 insert into public.settings default values;
 
@@ -60,11 +61,15 @@ $$ select coalesce((select is_admin from profiles where id = auth.uid()), false)
 
 -- signup: profile from metadata, first member is admin, member cap enforced
 create or replace function public.handle_new_user() returns trigger language plpgsql security definer set search_path = public as $$
-declare n int; cap int;
+declare n int; cap int; jc text;
 begin
   select count(*) into n from profiles;
   select max_members into cap from settings;
   if n >= cap then raise exception 'BANDROOM is full'; end if;
+  select join_code into jc from settings;
+  if jc is not null and btrim(jc) <> '' and coalesce(new.raw_user_meta_data->>'join_code', '') <> jc then
+    raise exception 'Wrong band code';
+  end if;
   insert into profiles(id, display_name, username, is_admin)
   values (new.id, left(trim(new.raw_user_meta_data->>'display_name'),40), lower(new.raw_user_meta_data->>'username'), n = 0);
   return new;
@@ -202,8 +207,9 @@ begin
     if (p_patch->>'reveal_submitters')::bool and not s.voting_closed then raise exception 'Close voting first'; end if;
     s.reveal_submitters := (p_patch->>'reveal_submitters')::bool; end if;
   if p_patch ? 'setlist_published' then s.setlist_published := (p_patch->>'setlist_published')::bool; end if;
+  if p_patch ? 'join_code' then s.join_code := nullif(btrim(p_patch->>'join_code'), ''); end if;
   update settings set submissions_open = s.submissions_open, voting_open = s.voting_open, voting_closed = s.voting_closed,
-    reveal_submitters = s.reveal_submitters, setlist_published = s.setlist_published where id = 1;
+    reveal_submitters = s.reveal_submitters, setlist_published = s.setlist_published, join_code = s.join_code where id = 1;
 end $$;
 
 create or replace function public.admin_songs() returns table(id uuid, title text, url text, submitter text)

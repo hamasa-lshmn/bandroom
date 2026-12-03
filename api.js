@@ -9,9 +9,9 @@ const unwrap = ({ data, error }) => { if (error) throw new Error(error.message);
 function sbBackend(sb) {
   return {
     async session() { const { data } = await sb.auth.getSession(); return data.session; },
-    async signUp(display, username, password) {
-      const { data, error } = await sb.auth.signUp({ email: username.toLowerCase() + FAKE_DOMAIN, password, options: { data: { display_name: display, username: username.toLowerCase() } } });
-      if (error) throw new Error(/already|Database error/i.test(error.message) ? 'That username is taken, or the band is already full.' : error.message);
+    async signUp(display, username, password, code) {
+      const { data, error } = await sb.auth.signUp({ email: username.toLowerCase() + FAKE_DOMAIN, password, options: { data: { display_name: display, username: username.toLowerCase(), join_code: code || '' } } });
+      if (error) throw new Error(/already|Database error/i.test(error.message) ? 'That username is taken, the band is full, or the band code is wrong.' : error.message);
       if (!data.session) throw new Error('Email confirmation is on in Supabase. Turn it off in Auth settings.');
     },
     async signIn(username, password) {

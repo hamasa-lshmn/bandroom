@@ -231,7 +231,7 @@ async function setlist() {
 /* ---------- admin ---------- */
 async function admin() {
   if (!me.is_admin) { location.hash = '#/dashboard'; return; }
-  const [mem, stats, songs] = await Promise.all([api.members(), api.adminStats(), api.adminSongs()]);
+  const [mem, stats, songs, codeSet] = await Promise.all([api.members(), api.adminStats(), api.adminSongs(), api.adminJoinCodeSet()]);
   const s = settings;
   const ctl = (k, t, d, on, extra = '') => `<div class="ctl"><div><h4>${t}</h4><p>${d}</p></div><button class="sw ${on ? 'on' : ''}" data-set="${k}" ${extra} aria-label="${t}"></button></div>`;
   shell('admin', head('Band admin', 'The <em>controls.</em>', 'You run the rounds. Opening voting hides who suggested what. Results stay sealed until you close voting.') +
@@ -240,7 +240,7 @@ async function admin() {
      <div class="ctl"><div><h4>Close voting and unlock results</h4><p>One way for this round. Closes submissions too. Members see the top ten and the feedback.</p></div><button class="btn ${s.voting_closed ? '' : 'pri'}" id="close" ${s.voting_closed ? 'disabled' : ''}>${s.voting_closed ? 'Closed' : 'Close voting'}</button></div>
      ${ctl('reveal_submitters', 'Show who suggested each song', 'Only works after voting closes. Shown on by default once voting closes. Switch off to hide names.', s.reveal_submitters, !s.voting_closed ? 'disabled style="opacity:.3"' : '')}
      ${ctl('setlist_published', 'Publish final setlist', 'Members see the running order on the Setlist page.', s.setlist_published)}
-     <div class="ctl"><div><h4>Band join code</h4><p>New members must enter this code to join. Share it only with the band. Leave it empty to keep joining open.</p></div><form id="jcf" style="display:flex;gap:8px;align-items:center"><input name="jc" maxlength="40" value="${esc(s.join_code || '')}" placeholder="No code set" autocapitalize="none" style="max-width:180px"><button class="btn sm">Save</button></form></div>
+     <div class="ctl"><div><h4>Band join code</h4><p>New members must enter this code to join. Share it only with the band. Leave it empty to keep joining open. ${codeSet ? 'A code is set. It is never shown here: type a new one to replace it, or save an empty field to remove it.' : 'No code set, joining is open.'}</p></div><form id="jcf" style="display:flex;gap:8px;align-items:center"><input name="jc" maxlength="40" placeholder="${codeSet ? 'Replace the code' : 'Set a code'}" autocapitalize="none" style="max-width:180px"><button class="btn sm">Save</button></form></div>
      <div class="sect"><h2>Participation</h2><span class="mono">No per-song numbers while live</span></div>
      <div class="grid g3"><div class="tile" style="min-height:130px"><span class="mono">Members</span><div class="big">${stats.members}<span class="serif" style="font-size:28px;color:var(--mute)"> / 5</span></div></div><div class="tile" style="min-height:130px"><span class="mono">Songs</span><div class="big">${stats.songs}</div></div><div class="tile" style="min-height:130px"><span class="mono">Members who voted</span><div class="big">${stats.members_voted}<span class="serif" style="font-size:28px;color:var(--mute)"> / ${stats.members}</span></div></div></div>
      <div class="sect"><h2>Members</h2></div><table>${mem.map((m) => `<tr><td>${esc(m.display_name)}</td><td class="mono">@${esc(m.username)}</td><td class="mono" style="text-align:right">${m.is_admin ? 'Admin' : 'Member'}</td></tr>`).join('')}</table>

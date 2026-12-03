@@ -9,10 +9,19 @@ create table public.settings (
   voting_closed boolean not null default false,
   reveal_submitters boolean not null default true,
   setlist_published boolean not null default false,
-  max_members int not null default 5,
-  join_code text
+  max_members int not null default 5
 );
 insert into public.settings default values;
+
+-- The band join code lives here, not in settings: RLS enabled with no
+-- policies and all client grants revoked, so no client can read or write
+-- it. Only the security-definer functions below touch it.
+create table public.band_auth (
+  id smallint primary key default 1 check (id = 1),
+  join_code text,
+  updated_at timestamptz not null default now()
+);
+insert into public.band_auth (id) values (1);
 
 create table public.profiles (
   id uuid primary key references auth.users on delete cascade,
@@ -66,15 +75,29 @@ begin
   select count(*) into n from profiles;
   select max_members into cap from settings;
   if n >= cap then raise exception 'BANDROOM is full'; end if;
-  select join_code into jc from settings;
+  select join_code into jc from public.band_auth where id = 1;
   if jc is not null and btrim(jc) <> '' and coalesce(new.raw_user_meta_data->>'join_code', '') <> jc then
     raise exception 'Wrong band code';
   end if;
   insert into profiles(id, display_name, username, is_admin)
   values (new.id, left(trim(new.raw_user_meta_data->>'display_name'),40), lower(new.raw_user_meta_data->>'username'), n = 0);
+  -- never retain the code on the account that used it
+  update auth.users set raw_user_meta_data = raw_user_meta_data - 'join_code' where id = new.id;
   return new;
 end $$;
 create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
+-- GoTrue rewrites auth.users metadata after insert (auto-confirm, sign-in
+-- stamps), which would resurrect the code. Strip it on every metadata update.
+create or replace function public.scrub_join_code_meta() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.raw_user_meta_data ? 'join_code' then
+    new.raw_user_meta_data := new.raw_user_meta_data - 'join_code';
+  end if;
+  return new;
+end $$;
+drop trigger if exists on_auth_user_scrub_code on auth.users;
+create trigger on_auth_user_scrub_code before update of raw_user_meta_data on auth.users for each row execute function public.scrub_join_code_meta();
+
 
 -- RLS: tables locked down, access via policies for own rows and RPCs
 alter table settings enable row level security;
@@ -83,6 +106,7 @@ alter table songs enable row level security;
 alter table votes enable row level security;
 alter table ratings enable row level security;
 alter table setlist_items enable row level security;
+alter table band_auth enable row level security;  -- no policies: no client reads or writes the join code
 
 create policy settings_read on settings for select to authenticated using (true);
 create policy profiles_read on profiles for select to authenticated using (true);  -- names only; no song links
@@ -97,7 +121,8 @@ create policy songs_own_delete on songs for delete to authenticated using (owner
 create policy votes_own_read on votes for select to authenticated using (user_id = auth.uid());
 create policy ratings_own_read on ratings for select to authenticated using (user_id = auth.uid());
 -- no insert/update/delete policies on votes, ratings, settings, profiles, setlist_items: writes go through RPCs
-revoke all on votes, ratings, setlist_items, settings, profiles from anon, authenticated;
+-- band_auth has no policies and no grants at all: only security-definer functions touch it
+revoke all on votes, ratings, setlist_items, settings, profiles, band_auth from anon, authenticated;
 grant select on settings, profiles, votes, ratings to authenticated;
 grant select, insert, delete on songs to authenticated;
 grant update(title, url) on songs to authenticated;
@@ -207,9 +232,18 @@ begin
     if (p_patch->>'reveal_submitters')::bool and not s.voting_closed then raise exception 'Close voting first'; end if;
     s.reveal_submitters := (p_patch->>'reveal_submitters')::bool; end if;
   if p_patch ? 'setlist_published' then s.setlist_published := (p_patch->>'setlist_published')::bool; end if;
-  if p_patch ? 'join_code' then s.join_code := nullif(btrim(p_patch->>'join_code'), ''); end if;
   update settings set submissions_open = s.submissions_open, voting_open = s.voting_open, voting_closed = s.voting_closed,
-    reveal_submitters = s.reveal_submitters, setlist_published = s.setlist_published, join_code = s.join_code where id = 1;
+    reveal_submitters = s.reveal_submitters, setlist_published = s.setlist_published where id = 1;
+  if p_patch ? 'join_code' then
+    update public.band_auth set join_code = nullif(btrim(p_patch->>'join_code'), ''), updated_at = now() where id = 1;
+  end if;
+end $$;
+
+-- Admin-only status check: is a join code set? The code itself is never returned.
+create or replace function public.admin_join_code_set() returns boolean language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Admin only'; end if;
+  return exists(select 1 from public.band_auth where id = 1 and join_code is not null and btrim(join_code) <> '');
 end $$;
 
 create or replace function public.admin_songs() returns table(id uuid, title text, url text, submitter text)
